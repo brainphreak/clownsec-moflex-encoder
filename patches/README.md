@@ -33,6 +33,12 @@ All of it is behind environment switches; with none set, output is byte-identica
   and FFmpeg's decode it bit-identically
 - `MOBI_REF_STRIDE=n` — the encoder sees every n-th frame of the stream: its "previous picture" is
   n back in the decoder's list
+- the moflex muxer, for 3D (`-mo_layout 0/1 -mo_interleave_input_double_rate 1`): each left/right
+  pair shares its left picture's timestamp, and a sync point (where a seek lands) only ever starts on
+  a left picture -- both as the official encoder writes them. Before, every picture had its own
+  timestamp at twice the rate and about a third of sync points began on a right picture, so a seek
+  in a saved 3D file could leave the eyes a frame apart (players pair the eyes by timestamp). Live
+  streams were unaffected (Big Top restarts the encoder at a seek)
 - the `MOBI_*` switches are read once (a cached `getenv`): the encoder looked them up inside its
   per-macroblock loops, and Windows' C runtime locks and walks the whole environment on every call --
   the Windows build ran at half its speed (no change to the output)
