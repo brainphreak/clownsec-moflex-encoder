@@ -230,9 +230,11 @@ def scrub(path):
         return f'clean failed: {ex}'
 
 
-def extract_normalized(src, stream_index, p, tag, offset=0.0):
+def extract_normalized(src, stream_index, p, tag, offset=0.0, errs=None):
     """Extract one audio stream of `src` to a 44.1 kHz stereo 16-bit WAV at `p`, loudness-normalised.
-    `offset` slides it onto another timeline (see --offset). Shared with front ends."""
+    `offset` slides it onto another timeline (see --offset). Shared with front ends.
+    `errs`: a list that collects FFmpeg's error lines instead of printing them (a damaged track
+    prints one per packet -- thousands -- so a front end can count and sum them up)."""
     pre, post = [], []
     if offset > 0:
         post = ['-af', f'adelay={int(round(offset * 1000))}:all=1']
@@ -307,9 +309,17 @@ def extract_normalized(src, stream_index, p, tag, offset=0.0):
         chain.append(post[1]) if post[0] == '-af' else None
     chain.append('aresample=44100')
     tail = [x for x in post if x not in ('-af',) and not x.startswith('adelay')]
-    subprocess.run(['ffmpeg', '-y', '-v', 'error'] + pre + ['-i', src,
-                    '-map', f'0:{stream_index}', '-af', ','.join(chain),
-                    '-ac', '2', '-ar', '44100'] + tail + ['-c:a', 'pcm_s16le', p], check=True)
+    cmd = (['ffmpeg', '-y', '-v', 'error'] + pre + ['-i', src,
+           '-map', f'0:{stream_index}', '-af', ','.join(chain),
+           '-ac', '2', '-ar', '44100'] + tail + ['-c:a', 'pcm_s16le', p])
+    if errs is None:
+        subprocess.run(cmd, check=True)
+    else:
+        r = subprocess.run(cmd, stderr=subprocess.PIPE, text=True, encoding='utf-8', errors='replace',
+                           creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+        errs.extend(l for l in r.stderr.splitlines() if l.strip())
+        if r.returncode != 0:
+            raise subprocess.CalledProcessError(r.returncode, cmd, stderr=r.stderr[-2000:])
     import wave
     with wave.open(p, 'rb') as h:
         got = (h.getframerate(), h.getnchannels(), h.getsampwidth())
