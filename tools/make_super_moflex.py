@@ -255,7 +255,12 @@ def extract_normalized(src, stream_index, p, tag, offset=0.0, errs=None):
     # Order matters: the downmix goes FIRST. `-ac 2` is an output option applied AFTER -af,
     # so normalising then downmixing measures a different signal than the one written.
     #
-    head = 'aformat=sample_rates=44100:channel_layouts=stereo'
+    # The track on the VIDEO's timeline, first: a WAV has no timestamps, so a track that starts
+    # late in the source (an audio delay -- RRR's Telugu began 18.3 s in) or has holes in it
+    # (dropped packets) came out shifted and short, out of sync for the rest of the film, while
+    # players of the original honour the timestamps. async=1 fills holes with silence and
+    # first_pts=0 pads a late start from the file's zero, which is where the video starts too.
+    head = 'aresample=async=1:first_pts=0,aformat=sample_rates=44100:channel_layouts=stereo'
     ln = 'I=-16:TP=-1.0:LRA=11'
     meas = subprocess.run(['ffmpeg', '-hide_banner', '-nostats'] + pre + ['-i', src,
                            '-map', f'0:{stream_index}',
